@@ -152,6 +152,12 @@ struct MfxBind {
     std::uint16_t mfxSid;
 };
 
+struct MfxVerify {
+    std::uint32_t mfxUid;
+    std::uint16_t mfxSid;
+    std::optional<std::uint8_t> askRatio;
+};
+
 struct UnknownCanMessage {
     CanCommand command;
     std::uint8_t length;

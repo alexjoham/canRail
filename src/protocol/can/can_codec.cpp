@@ -34,6 +34,8 @@ constexpr std::uint8_t LocDiscoveryProtocolLength = 1;
 constexpr std::uint8_t LocDiscoveryAddressLength = 5;
 constexpr std::uint8_t LocDiscoveryAskRatioLength = 6;
 constexpr std::uint8_t MfxBindLength = 6;
+constexpr std::uint8_t MfxVerifyRequestLength = 6;
+constexpr std::uint8_t MfxVerifyResponseLength = 7;
 
 bool isValidReadConfigAddress(std::uint8_t cvIndex, std::uint16_t cvNumber) {
     return cvIndex <= 63 && cvNumber <= 1023;
@@ -481,6 +483,29 @@ Result<CanMessage> CanCodec::decode(const CanFrame &frame) {
         return Result<CanMessage>::success(
             CanMessage{id.value(), MfxBind{mfxUid.value(), mfxSid.value()}});
     }
+    if (id.value().command == CanCommand::MfxVerify) {
+        if (frame.length != MfxVerifyRequestLength && frame.length != MfxVerifyResponseLength) {
+            return Result<CanMessage>::failure(ProtocolError::InvalidDataLength);
+        }
+
+        ::can_rail::protocol::ByteReader reader(frame.data.data(), frame.length);
+        const auto mfxUid = reader.readU32BigEndian();
+        const auto mfxSid = reader.readU16BigEndian();
+        if (!mfxUid || !mfxSid) {
+            return Result<CanMessage>::failure(ProtocolError::BufferTooShort);
+        }
+        if (frame.length == MfxVerifyRequestLength) {
+            return Result<CanMessage>::success(
+                CanMessage{id.value(), MfxVerify{mfxUid.value(), mfxSid.value(), {}}});
+        }
+
+        const auto askRatio = reader.readU8();
+        if (!askRatio) {
+            return Result<CanMessage>::failure(ProtocolError::BufferTooShort);
+        }
+        return Result<CanMessage>::success(
+            CanMessage{id.value(), MfxVerify{mfxUid.value(), mfxSid.value(), askRatio.value()}});
+    }
 
     return Result<CanMessage>::failure(ProtocolError::UnsupportedCommand);
 }
@@ -810,6 +835,30 @@ Result<CanFrame> CanCodec::encode(const CanMessage &message) {
         frame.length = MfxBindLength;
         ::can_rail::protocol::ByteWriter writer(frame.data.data(), frame.data.size());
         if (!writer.writeU32BigEndian(bind->mfxUid) || !writer.writeU16BigEndian(bind->mfxSid)) {
+            return Result<CanFrame>::failure(ProtocolError::BufferFull);
+        }
+        return Result<CanFrame>::success(frame);
+    }
+
+    if (message.id.command == CanCommand::MfxVerify) {
+        const auto *verify = std::get_if<MfxVerify>(&message.payload);
+        if (verify == nullptr) {
+            return Result<CanFrame>::failure(ProtocolError::UnsupportedCommand);
+        }
+        if (verify->askRatio.has_value() && !message.id.response) {
+            return Result<CanFrame>::failure(ProtocolError::InvalidEnumValue);
+        }
+
+        CanFrame frame;
+        frame.identifier = message.id.encode();
+        frame.length =
+            verify->askRatio.has_value() ? MfxVerifyResponseLength : MfxVerifyRequestLength;
+        ::can_rail::protocol::ByteWriter writer(frame.data.data(), frame.data.size());
+        if (!writer.writeU32BigEndian(verify->mfxUid) ||
+            !writer.writeU16BigEndian(verify->mfxSid)) {
+            return Result<CanFrame>::failure(ProtocolError::BufferFull);
+        }
+        if (verify->askRatio.has_value() && !writer.writeU8(*verify->askRatio)) {
             return Result<CanFrame>::failure(ProtocolError::BufferFull);
         }
         return Result<CanFrame>::success(frame);
