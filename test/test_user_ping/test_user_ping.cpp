@@ -34,7 +34,8 @@ void test_user_ping_decodes_query_and_response() {
     TEST_ASSERT_TRUE(response);
     TEST_ASSERT_TRUE(std::holds_alternative<UserPing>(query.value().payload));
     TEST_ASSERT_TRUE(std::holds_alternative<UserPing>(response.value().payload));
-    TEST_ASSERT_EQUAL_UINT32(0x43533208, std::get<UserPing>(query.value().payload).deviceUid.value());
+    TEST_ASSERT_EQUAL_UINT32(0x43533208,
+                             std::get<UserPing>(query.value().payload).deviceUid.value());
     TEST_ASSERT_FALSE(std::get<UserPing>(query.value().payload).hasVersionDb);
     TEST_ASSERT_EQUAL_UINT8(1, std::get<UserPing>(response.value().payload).versionDb[0]);
     TEST_ASSERT_EQUAL_UINT8(2, std::get<UserPing>(response.value().payload).versionDb[1]);
